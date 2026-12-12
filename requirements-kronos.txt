@@ -1,0 +1,11 @@
+# Optional. Install only if Hoppy should include the Kronos zero-shot vote.
+# This file does not vendor Kronos. After these packages are installed, clone
+# https://github.com/shiyu-coder/Kronos and set KRONOS_HOME to that checkout.
+# Weights (NeoQuasar/Kronos-small and NeoQuasar/Kronos-Tokenizer-base) download
+# from Hugging Face on the first Kronos run.
+-r requirements.txt
+torch>=2.2
+einops==0.8.1
+huggingface_hub==0.33.1
+safetensors==0.6.2
+tqdm==4.67.1
