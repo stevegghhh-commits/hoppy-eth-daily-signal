@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hoppy-eth-daily-signal"
+version = "0.1.0"
+description = "Daily ETH-USD research signal for Hoppy: LightGBM, optional Kronos, and a 20-day moving average. Not investment advice."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26,<3",
+  "pandas>=2.2,<3",
+  "lightgbm>=4.3,<5",
+  "scikit-learn>=1.4,<2",
+]
+
+[project.optional-dependencies]
+kronos = [
+  "torch>=2.2",
+  "einops==0.8.1",
+  "huggingface_hub==0.33.1",
+  "safetensors==0.6.2",
+  "tqdm==4.67.1",
+]
+backtest = [
+  "scipy>=1.11,<2",
+]
+dev = [
+  "pytest>=8",
+]
+
+[project.scripts]
+hoppy-signal = "hoppy_signal.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

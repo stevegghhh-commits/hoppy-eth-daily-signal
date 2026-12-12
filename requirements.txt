@@ -1,0 +1,9 @@
+# Core install for the daily LightGBM + moving-average signal.
+# Kronos and torch are optional: see requirements-kronos.txt.
+# qlib and FinRL are not dependencies. Features are Alpha158-like, not the qlib pipeline.
+# Checked against the bundled daily predictions with lightgbm 4.7.0,
+# numpy 2.5.5, pandas 2.3.3, and scikit-learn 1.10.0.
+numpy>=1.26,<3
+pandas>=2.2,<3
+lightgbm>=4.3,<5
+scikit-learn>=1.4,<2
