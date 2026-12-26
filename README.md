@@ -12,6 +12,10 @@
 
 需要 Python 3.9 或更高版本。
 
+Windows：双击 `start.bat`，首次运行会自动安装依赖。关闭黑色窗口即停止监测。
+
+其他系统，或想手动启动：
+
 ```
 pip install -r requirements.txt
 python app.py
