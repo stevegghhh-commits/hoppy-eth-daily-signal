@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>楼层路由器记录</title>
+<meta name="claude:search" content="手机上用的校园网路由器 IP 记录表。填写地点和在手机设置里查到的路由器（网关）IP，页面按 IP 分组，显示哪些楼层共用同一个路由器。可以搜索、修改、删除和复制全部记录。白底配钴蓝色标题栏。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#10131f,#eef1fb);--soft:light-dark(#525a70,#a5aec6);--zone:light-dark(#eef2ff,#161c33);--line:light-dark(#c5cde6,#36405f);--blue:light-dark(#1240e0,#8ea6ff);--field:light-dark(#fff,#0a0d18);--bad:light-dark(#b3261e,#ff9d94)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Space Grotesk","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+header{background:#1240e0;color:#fff;padding:20px 0}
+.in{max-width:1080px;margin:auto;padding-inline:max(16px,4vw)}
+h1{font-size:32px;line-height:1.1;margin:0;font-weight:600}
+header p{margin:6px 0 0}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;padding-block:20px 56px}
+@media(min-width:860px){main{grid-template-columns:340px minmax(0,1fr);align-items:start}}
+form{background:var(--zone);border-radius:12px;padding:18px;display:grid;gap:12px}
+h2{font-size:20px;line-height:1.2;margin:0;font-weight:600}
+label{display:grid;gap:4px;font-size:15px}
+input{font:inherit;font-size:16px;height:48px;padding:0 12px;border:1px solid var(--soft);border-radius:8px;background:var(--field);color:var(--ink);width:100%}
+button{font:inherit;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button.go{background:#1240e0;border-color:#1240e0;color:#fff;font-weight:600;min-height:48px}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.msg{margin:0;font-size:15px}.msg:empty{display:none}.msg.bad{color:var(--bad)}
+.soft{color:var(--soft);font-size:15px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--blue);font-weight:500}
+summary::before{content:"＋";margin-right:6px}details[open] summary::before{content:"－"}
+details p{margin:0 0 10px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}.bar h2{flex:1 1 auto}
+#q{margin-bottom:14px}
+.group{border-top:2px solid var(--blue);padding:14px 0 18px}
+.ip{font-size:28px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+ul{list-style:none;margin:8px 0 0;padding:0}
+li{display:flex;gap:8px;align-items:center;padding:8px 0}li+li{border-top:1px solid var(--line)}
+li>div{flex:1;overflow-wrap:anywhere}li strong{font-weight:600;display:block}
+.empty{background:var(--zone);border-radius:12px;padding:28px 18px}.empty p{margin:8px 0 0}
+#undo{position:fixed;inset:auto 16px 16px;margin:auto;max-width:420px;background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 8px 8px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#undo button{color:inherit;border-color:currentColor}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="in"><h1>楼层路由器记录</h1><p id="sum">记下每层楼的路由器 IP，看看哪些相同</p></div></header>
+<main class="in">
+<div>
+<form id="form" autocomplete="off">
+ <h2 id="formTitle">记录当前位置</h2>
+ <label for="place">地点<input id="place" maxlength="50" placeholder="例如：图书馆 3 楼"></label>
+ <label for="ip">路由器 IP<input id="ip" inputmode="decimal" maxlength="15" placeholder="例如：10.20.3.1"></label>
+ <p class="msg soft" id="tip"></p>
+ <label for="note">备注（可不填）<input id="note" maxlength="100" placeholder="例如：靠近楼梯口"></label>
+ <button class="go" id="save" disabled>保存</button>
+ <button type="button" id="cancel" hidden>取消修改</button>
+ <p class="msg" id="msg" role="status">正在连接…</p>
+</form>
+<details><summary>路由器 IP 在手机哪里看？</summary>
+ <p><b>iPhone：</b>设置 → 无线局域网 → 校园网右边的 ⓘ → 找到“路由器”。</p>
+ <p><b>安卓：</b>设置 → WLAN → 点已连接的校园网进入详情 → 找到“网关”。有些手机要先展开“高级”。</p>
+ <p class="soft">换楼层后先关掉 Wi-Fi 再打开，避免还连着上一层的热点。对比时尽量用同一部手机。</p>
+</details>
+</div>
+<section>
+ <div class="bar"><h2>按路由器 IP 对比</h2><button type="button" id="copy" hidden>复制全部</button></div>
+ <input id="q" type="search" aria-label="搜索地点、IP 或备注" placeholder="搜索地点、IP 或备注" hidden>
+ <div id="list"><div class="empty">正在读取记录…</div></div>
+</section>
+</main>
+<div id="undo" role="status" hidden><span></span><button type="button">撤销</button></div>
+<script>
+{
+const $ = i => document.getElementById(i);
+const el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
+const str = v => typeof v === 'string' ? v : '';
+const cleanIp = s => s.replace(/[。．，,]/g, '.').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\s/g, '');
+const validIp = s => /^(\d{1,3}\.){3}\d{1,3}$/.test(s) && s.split('.').every(n => +n < 256 && String(+n) === n) && !/^(0|127)\./.test(s) && s !== '255.255.255.255';
+const ipNum = s => s.split('.').reduce((a, n) => a * 256 + +n, 0);
+const when = t => new Date(t).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false});
+let db = null, items = [], loaded = false, editing = null, busy = false, undoTimer;
+
+const say = (t, bad) => { $('msg').textContent = t; $('msg').className = 'msg' + (bad ? ' bad' : ''); };
+const why = e => '没有保存成功，请检查网络后再试。' + (e?.message ? '（' + e.message + '）' : '');
+function buttons() { $('save').disabled = !db || !loaded || busy; $('save').textContent = busy ? '正在保存…' : editing ? '保存修改' : '保存'; $('cancel').hidden = !editing; $('formTitle').textContent = editing ? '修改记录' : '记录当前位置'; }
+function hint() {
+  const ip = cleanIp($('ip').value);
+  $('tip').textContent = validIp(ip) && !/\.(1|254)$/.test(ip) ? '路由器 IP 多数以 .1 或 .254 结尾。请确认填的是“路由器/网关”，不是手机自己的 IP。' : '';
+}
+function setEdit(p) { editing = p?.id || null; $('place').value = p?.place || ''; $('ip').value = p?.ip || ''; $('note').value = p?.note || ''; hint(); buttons(); }
+
+function draw() {
+  const q = $('q').value.trim().toLowerCase(), groups = new Map();
+  for (const p of items) if (!q || [p.place, p.ip, p.note].some(s => s.toLowerCase().includes(q))) groups.set(p.ip, [...groups.get(p.ip) || [], p]);
+  $('q').hidden = $('copy').hidden = !items.length;
+  $('sum').textContent = items.length ? `${items.length} 个地点，${new Set(items.map(p => p.ip)).size} 个不同的路由器 IP` : '记下每层楼的路由器 IP，看看哪些相同';
+  if (!items.length || !groups.size) {
+    const e = el('div', null, 'empty'); e.append(el('h2', items.length ? '没有找到' : '还没有记录'), el('p', items.length ? '换个关键词试试。' : '在手机设置里查到路由器 IP，填好地点后保存。到另一层再记一次，这里就会自动对比。'));
+    return $('list').replaceChildren(e);
+  }
+  $('list').replaceChildren(...[...groups].sort((a, b) => ipNum(a[0]) - ipNum(b[0])).map(([ip, ps]) => {
+    const g = el('div', null, 'group'), u = el('ul');
+    const all = items.filter(p => p.ip === ip).length;
+    g.append(el('div', ip, 'ip'), el('div', all > 1 ? `${all} 个地点共用` : '只在 1 个地点出现', 'soft'), u);
+    ps.sort((a, b) => a.place.localeCompare(b.place, 'zh-CN', {numeric: true}));
+    for (const p of ps) {
+      const li = el('li'), d = el('div'), e = el('button', '修改'), x = el('button', '删除');
+      e.type = x.type = 'button'; e.setAttribute('aria-label', '修改 ' + p.place); x.setAttribute('aria-label', '删除 ' + p.place);
+      d.append(el('strong', p.place), el('span', when(p.time) + (p.note ? ' · ' + p.note : ''), 'soft'));
+      e.onclick = () => { setEdit(p); say(''); $('form').scrollIntoView({block: 'start'}); $('ip').focus(); };
+      x.onclick = () => remove(p, x);
+      li.append(d, e, x); u.append(li);
+    }
+    return g;
+  }));
+}
+const data = p => ({place: p.place, ip: p.ip, note: p.note, time: p.time});
+async function remove(p, button) {
+  button.disabled = true;
+  try { await db.doc('places/' + p.id).delete(); } catch (e) { button.disabled = false; return say(why(e), true); }
+  if (editing === p.id) setEdit(null);
+  $('undo').firstElementChild.textContent = `已删除“${p.place}”`; $('undo').hidden = false;
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => $('undo').hidden = true, 8000);
+  $('undo').lastElementChild.onclick = async () => { $('undo').hidden = true; try { await db.doc('places/' + p.id).set(data(p)); } catch (e) { say(why(e), true); } };
+}
+$('form').onsubmit = async e => {
+  e.preventDefault(); if (!db || !loaded || busy) return;
+  const place = $('place').value.trim(), ip = cleanIp($('ip').value), note = $('note').value.trim();
+  if (!place) { say('请填写地点。', true); return $('place').focus(); }
+  if (!validIp(ip)) { say('IP 格式不对，应该是四组数字，例如 10.20.3.1。', true); return $('ip').focus(); }
+  const same = items.find(p => p.place === place && p.id !== editing);
+  if (editing && same) return say(`已经有“${place}”了，请换个名称。`, true);
+  const old = same || items.find(p => p.id === editing), id = old?.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  busy = true; buttons(); say('');
+  try {
+    await db.doc('places/' + id).set({place, ip, note: note || (same ? same.note : ''), time: Date.now()});
+    const others = items.filter(p => p.ip === ip && p.id !== id).map(p => p.place);
+    setEdit(null);
+    say((same ? `已更新“${place}”` + (same.ip !== ip ? `，原来是 ${same.ip}` : '，IP 没有变化') : `已保存“${place}”`) + '。' + (others.length ? '和这些地点相同：' + others.join('、') + '。' : ''));
+  } catch (err) { say(why(err), true); }
+  busy = false; buttons();
+};
+$('cancel').onclick = () => { setEdit(null); say(''); };
+$('ip').oninput = hint; $('q').oninput = draw;
+$('copy').onclick = async () => {
+  const text = ['地点\t路由器 IP\t备注', ...[...items].sort((a, b) => ipNum(a.ip) - ipNum(b.ip)).map(p => [p.place, p.ip, p.note].join('\t'))].join('\n');
+  try { await navigator.clipboard.writeText(text); $('copy').textContent = '已复制'; } catch { $('copy').textContent = '复制失败'; }
+  setTimeout(() => $('copy').textContent = '复制全部', 2000);
+};
+async function start(s) {
+  if (s?.f) { setEdit({id: s.e, place: s.f[0], ip: s.f[1], note: s.f[2]}); }
+  const slow = setTimeout(() => say('连接较慢，请检查网络。如果还没有登录 Claude，请先登录。', true), 10000);
+  db = await window.claude?.use?.('db') ?? null;
+  if (!db) { clearTimeout(slow); $('list').replaceChildren(el('div', '无法读取记录。请登录 Claude 后重新打开这个网页。', 'empty')); return say('现在不能保存，请登录 Claude 后重新打开。', true); }
+  db.collection('places').onSnapshot(snap => {
+    clearTimeout(slow);
+    items = snap.docs.map(d => { const v = d.data(); return {id: d.id, place: str(v.place), ip: str(v.ip), note: str(v.note), time: Number(v.time) || 0}; }).filter(p => p.place && validIp(p.ip));
+    if (!loaded) { loaded = true; say(''); buttons(); }
+    draw();
+  }, e => { clearTimeout(slow); say('读取记录失败，请重新打开网页。' + (e?.message ? '（' + e.message + '）' : ''), true); });
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({f: [$('place').value, $('ip').value, $('note').value], e: editing}));
+hot?.ready ? hot.ready(start) : start(hot?.data);
+}
+</script>
+</body>
+</html>
