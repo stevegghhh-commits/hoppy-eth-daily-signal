@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>校园网监测</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--page:#f5f5f5;--surface:#fff;--text:#191919;--muted:#666;--line:#e4e4e4;--s1:#257de0;--s2:#f47230;
+ --good:#0aac23;--warning:#fbb315;--critical:#dc3c3d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#101010;--surface:#191919;--text:#efefef;--muted:#9c9c9c;--line:#333;--s1:#338ced;--s2:#e76624}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1000px;margin:auto;padding:28px 16px 48px;display:grid;gap:16px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
+.status{display:flex;gap:14px;align-items:center}
+.status b{font-size:20px;display:block}
+#icon{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:22px;font-weight:700;color:#fff;background:var(--muted)}
+#icon.good{background:var(--good)}#icon.warning{background:var(--warning);color:#191919}#icon.critical{background:var(--critical)}
+.muted{color:var(--muted)}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.tiles strong{display:block;font-size:24px;font-weight:600;white-space:nowrap}
+.tiles span,.tiles small{color:var(--muted);font-size:13px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px}
+.legend{display:flex;gap:16px;color:var(--muted);font-size:13px}
+.key{display:inline-block;width:14px;height:2px;margin-right:6px;vertical-align:middle}
+.plot{position:relative;margin-top:10px}
+svg{display:block;width:100%;height:200px;outline-offset:2px}
+svg text{fill:var(--muted);font-size:12px}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:13px;white-space:nowrap;box-shadow:0 2px 8px #0003}
+dl{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:14px 0 0}
+dt{color:var(--muted);font-size:13px}dd{margin:0;overflow-wrap:anywhere}
+summary{cursor:pointer}.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--muted);font-weight:500}
+@media(max-width:700px){.tiles,dl{grid-template-columns:repeat(2,1fr)}.tiles strong{font-size:20px}}
+</style>
+</head>
+<body>
+<main>
+<h1>校园网监测</h1>
+<section class="card status" role="status"><div id="icon" aria-hidden="true">…</div><div><b id="state">正在检测</b><span id="hint" class="muted">几秒后显示结果</span></div></section>
+<section class="tiles">
+ <div class="card"><span>下载速度</span><strong id="down">–</strong><small id="downTotal"></small></div>
+ <div class="card"><span>上传速度</span><strong id="up">–</strong><small id="upTotal"></small></div>
+ <div class="card"><span>网关延迟</span><strong id="gw">–</strong><small id="gwLoss"></small></div>
+ <div class="card"><span>外网延迟</span><strong id="net">–</strong><small id="netLoss"></small></div>
+</section>
+<section class="card" id="speedChart"></section>
+<section class="card" id="latencyChart"></section>
+<section class="card"><h2>连接信息</h2><dl id="info"></dl></section>
+<details class="card"><summary>查看延迟明细</summary><div class="scroll"><table><thead><tr><th>时间</th><th>网关延迟</th><th>外网延迟</th></tr></thead><tbody id="rows"></tbody></table></div></details>
+<details class="card"><summary>查看网速明细</summary><div class="scroll"><table><thead><tr><th>时间</th><th>下载</th><th>上传</th></tr></thead><tbody id="speedRows"></tbody></table></div></details>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const STATES = {
+  checking: ['', '…', '正在检测', '几秒后显示结果'],
+  online: ['good', '✓', '网络正常', '可以正常访问外网'],
+  portal: ['warning', '!', '需要登录校园网', '已连上网络，但联网检测被转到了别的页面，请打开校园网认证页登录'],
+  offline: ['critical', '✕', '无法访问外网', '已连上校园网，但外网不通，可能是未登录、欠费或网络故障'],
+  disconnected: ['critical', '✕', '没有连接网络', '请检查 Wi-Fi 或网线'],
+  stopped: ['critical', '✕', '监测程序已停止', '以下是停止前的数据，请重新运行 app.py'],
+};
+const scaled = (v, units) => { let i = 0; while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; } return v.toFixed(i && v < 100 ? 1 : 0) + ' ' + units[i]; };
+const size = v => scaled(v, ['B', 'KB', 'MB', 'GB', 'TB']);
+const rate = v => size(v) + '/s';
+const ms = v => v == null ? '无响应' : (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ms';
+const clock = t => new Date(t * 1000).toLocaleTimeString('zh-CN', {hour12: false});
+const el = (tag, text) => { const e = document.createElement(tag); if (text != null) e.textContent = text; return e; };
+const svg = (tag, attrs, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+
+function lineChart(root, title, series, format, minMax) {
+  const head = el('div'), legend = el('div'), plot = el('div'), tip = el('div');
+  head.className = 'head'; legend.className = 'legend'; plot.className = 'plot'; tip.className = 'tip'; tip.hidden = true;
+  const key = s => { const k = el('i'); k.className = 'key'; k.style.background = s.color; return k; };
+  for (const s of series) { const l = el('span'); l.append(key(s), s.name); legend.append(l); }
+  head.append(el('h2', title + '（最近 10 分钟）'), legend);
+  const canvas = svg('svg', {role: 'img', tabindex: 0, 'aria-label': title + '折线图，可用左右方向键查看数值'});
+  plot.append(canvas, tip); root.append(head, plot);
+  const H = 200, L = 76, R = 12, T = 10, B = 24;
+  let data = [], now = 0, focusT = null;
+
+  function draw() {
+    const W = canvas.clientWidth || 600;
+    canvas.setAttribute('viewBox', `0 0 ${W} ${H}`); canvas.replaceChildren();
+    const peak = Math.max(minMax, ...data.flatMap(d => series.map(s => d[s.key] ?? 0)));
+    const mag = 10 ** Math.floor(Math.log10(peak)), top = [1, 2, 4, 6, 8, 10].find(n => n * mag >= peak) * mag;
+    const x = t => L + (W - L - R) * (1 - (now - t) / 600), y = v => T + (H - T - B) * (1 - v / top);
+    for (const f of [0, .5, 1]) {
+      canvas.append(svg('line', {x1: L, x2: W - R, y1: y(top * f), y2: y(top * f), stroke: 'var(--line)'}),
+                    svg('text', {x: L - 8, y: y(top * f) + 4, 'text-anchor': 'end'}, format(top * f)));
+    }
+    for (const [m, label, a] of [[10, '10 分钟前', 'start'], [5, '5 分钟前', 'middle'], [0, '现在', 'end']])
+      canvas.append(svg('text', {x: x(now - m * 60), y: H - 4, 'text-anchor': a}, label));
+    const visible = data.filter(d => now - d.t <= 600);
+    for (const s of series) {
+      let path = '', prev = null;
+      for (const d of visible) {  // 无响应或采样中断时断开折线
+        if (d[s.key] != null) path += (prev && d.t - prev.t < 20 ? 'L' : 'M') + x(d.t).toFixed(1) + ' ' + y(d[s.key]).toFixed(1);
+        prev = d[s.key] != null ? d : null;
+      }
+      canvas.append(svg('path', {d: path, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
+    }
+    tip.hidden = focusT == null || !visible.length;
+    if (tip.hidden) return;
+    const d = visible.reduce((a, b) => Math.abs(b.t - focusT) < Math.abs(a.t - focusT) ? b : a);
+    canvas.append(svg('line', {x1: x(d.t), x2: x(d.t), y1: T, y2: H - B, stroke: 'var(--muted)'}));
+    tip.replaceChildren(el('div', clock(d.t)));
+    for (const s of series) {
+      if (d[s.key] != null) canvas.append(svg('circle', {cx: x(d.t), cy: y(d[s.key]), r: 4, fill: s.color, stroke: 'var(--surface)', 'stroke-width': 2}));
+      const row = el('div'), name = el('span', ' ' + s.name); name.className = 'muted';
+      row.append(key(s), el('strong', format(d[s.key])), name); tip.append(row);
+    }
+    const left = x(d.t) + 12;
+    tip.style.left = Math.max(0, left + tip.offsetWidth > W ? x(d.t) - 12 - tip.offsetWidth : left) + 'px';
+  }
+  canvas.addEventListener('pointermove', e => {
+    const b = canvas.getBoundingClientRect(); focusT = now - 600 * (1 - (e.clientX - b.left - L) / (b.width - L - R)); draw();
+  });
+  const clear = () => { focusT = null; draw(); };
+  canvas.addEventListener('pointerleave', clear); canvas.addEventListener('blur', clear);
+  canvas.addEventListener('keydown', e => {
+    const step = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (!step || !data.length) return;
+    e.preventDefault();
+    let i = data.length - 1;
+    if (focusT != null) { i = data.reduce((a, d, j) => Math.abs(d.t - focusT) < Math.abs(data[a].t - focusT) ? j : a, 0) + step; }
+    focusT = data[Math.max(0, Math.min(data.length - 1, i))].t; draw();
+  });
+  addEventListener('resize', draw);
+  return (d, t) => { data = d; now = t; draw(); };
+}
+const drawSpeed = lineChart($('speedChart'), '网速', [{key: 'down', name: '下载', color: 'var(--s1)'}, {key: 'up', name: '上传', color: 'var(--s2)'}], rate, 10000);
+const drawLatency = lineChart($('latencyChart'), '延迟', [{key: 'gateway', name: '网关', color: 'var(--s1)'}, {key: 'internet', name: '外网', color: 'var(--s2)'}], ms, 10);
+
+function setState(key) {
+  const [cls, icon, title, hint] = STATES[key];
+  $('icon').className = cls; $('icon').textContent = icon;
+  if ($('state').textContent !== title) $('state').textContent = title;
+  $('hint').textContent = hint;
+}
+function fill(body, data, format, keys) {
+  body.replaceChildren(...data.slice(-30).reverse().map(d => { const r = el('tr'); r.append(el('td', clock(d.t)), ...keys.map(k => el('td', format(d[k])))); return r; }));
+}
+function render(d) {
+  setState(d.state);
+  const s = d.speed.at(-1), l = d.latency.at(-1), live = s && d.now - s.t < 10;
+  $('down').textContent = live ? rate(s.down) : '–'; $('up').textContent = live ? rate(s.up) : '–';
+  $('downTotal').textContent = '启动后共 ' + size(d.total.down); $('upTotal').textContent = '启动后共 ' + size(d.total.up);
+  if (l) {
+    $('gw').textContent = ms(l.gateway); $('net').textContent = ms(l.internet);
+    const silent = d.loss.gateway === 100 && l.internet != null;
+    $('gwLoss').textContent = silent ? '网关不回应 ping，不影响上网' : '丢包 ' + d.loss.gateway.toFixed(0) + '%';
+    $('netLoss').textContent = '连接失败 ' + d.loss.internet.toFixed(0) + '%';
+  }
+  const i = d.info || {};
+  $('info').replaceChildren(...[['本机 IP', i.ip], ['网关（路由器）IP', i.gateway], ['子网掩码', i.netmask], ['网卡', i.nic], ['本机 MAC', i.mac], ['网卡协商速率', i.link_mbps && i.link_mbps + ' Mbps']]
+    .map(([k, v]) => { const x = el('div'); x.append(el('dt', k), el('dd', v || '未知')); return x; }));
+  drawSpeed(d.speed, d.now); drawLatency(d.latency, d.now);
+  fill($('rows'), d.latency, ms, ['gateway', 'internet']); fill($('speedRows'), d.speed, rate, ['down', 'up']);
+}
+async function tick() {
+  let d = null;
+  try { const r = await fetch('/api/status', {signal: AbortSignal.timeout(4000)}); if (r.ok) d = await r.json(); } catch {}
+  if (d) render(d); else setState('stopped');
+  setTimeout(tick, 2000);
+}
+tick();
+</script>
+</body>
+</html>
