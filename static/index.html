@@ -34,6 +34,12 @@ dt{color:var(--muted);font-size:13px}dd{margin:0;overflow-wrap:anywhere}
 summary{cursor:pointer}.scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}
 th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--muted);font-weight:500}
+.router strong{display:block;font-size:40px;line-height:1.25;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+input,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 14px;background:var(--surface)}
+input{flex:1;min-width:180px;border-color:var(--muted)}button{cursor:pointer}button:hover{border-color:var(--muted)}
+button.main{background:var(--text);color:var(--surface);border-color:var(--text)}
+tr.here{font-weight:650}#places th,#places td{text-align:left}
 @media(max-width:700px){.tiles,dl{grid-template-columns:repeat(2,1fr)}.tiles strong{font-size:20px}}
 </style>
 </head>
@@ -41,6 +47,14 @@ th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white
 <main>
 <h1>校园网监测</h1>
 <section class="card status" role="status"><div id="icon" aria-hidden="true">…</div><div><b id="state">正在检测</b><span id="hint" class="muted">几秒后显示结果</span></div></section>
+<section class="card router">
+ <span class="muted">当前路由器（网关）IP</span><strong id="routerIp">–</strong>
+ <div id="where" class="muted"></div><div id="ap" class="muted"></div>
+ <form class="row" id="saveForm"><input id="placeName" maxlength="50" required aria-label="地点名称" placeholder="你现在在哪？例如：图书馆 3 楼"><button class="main">保存这个地点</button><button type="button" id="copy">复制 IP</button></form>
+ <div id="msg" class="muted" role="status"></div>
+</section>
+<section class="card"><h2>各地点的路由器 IP</h2><p class="muted" id="noPlaces">还没有记录。每到一层楼，填上地点名称保存一次，就能在这里对比。</p>
+ <div class="scroll"><table id="places" hidden><thead><tr><th>地点</th><th>路由器 IP</th><th>Wi-Fi</th><th>热点 MAC</th><th>保存时间</th><th></th></tr></thead><tbody id="placeRows"></tbody></table></div></section>
 <section class="tiles">
  <div class="card"><span>下载速度</span><strong id="down">–</strong><small id="downTotal"></small></div>
  <div class="card"><span>上传速度</span><strong id="up">–</strong><small id="upTotal"></small></div>
@@ -143,7 +157,45 @@ function setState(key) {
 function fill(body, data, format, keys) {
   body.replaceChildren(...data.slice(-30).reverse().map(d => { const r = el('tr'); r.append(el('td', clock(d.t)), ...keys.map(k => el('td', format(d[k])))); return r; }));
 }
+let placesKey = '';
+function renderRouter(d) {
+  const i = d.info || {}, m = d.match;
+  $('routerIp').textContent = i.gateway || (d.state === 'checking' ? '正在获取' : '未连接网络');
+  $('copy').disabled = !i.gateway;
+  $('where').textContent = !i.gateway ? '' : !m.names.length ? '这个路由器 IP 还没有保存过'
+    : m.certain ? '你在：' + m.names.join('、') : '路由器 IP 与这些地点相同：' + m.names.join('、');
+  $('ap').textContent = [i.ssid && 'Wi-Fi：' + i.ssid, i.bssid && '热点 MAC：' + i.bssid].filter(Boolean).join('　');
+  const key = JSON.stringify([d.places, m]);
+  if (key === placesKey) return;  // 没有变化就不重建，避免打断点击
+  placesKey = key;
+  $('noPlaces').hidden = !!d.places.length; $('places').hidden = !d.places.length;
+  $('placeRows').replaceChildren(...d.places.map(p => {
+    const r = el('tr'), b = el('button', '删除'), c = el('td');
+    if (m.certain && m.names.includes(p.name)) r.className = 'here';
+    b.setAttribute('aria-label', '删除 ' + p.name);
+    b.onclick = () => { if (confirm(`删除“${p.name}”？`)) post('/api/places/delete', {id: p.id}, '已删除'); };
+    c.append(b);
+    r.append(...[p.name, p.gateway, p.ssid || '–', p.bssid || '–', new Date(p.time * 1000).toLocaleString('zh-CN', {hour12: false})].map(v => el('td', v)), c);
+    return r;
+  }));
+}
+async function post(url, body, done) {
+  try {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}), d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    render(d); $('msg').textContent = done; return true;
+  } catch (e) { $('msg').textContent = '操作失败：' + e.message; return false; }
+}
+$('saveForm').onsubmit = async e => {
+  e.preventDefault(); const name = $('placeName').value.trim();
+  if (await post('/api/places', {name}, `已保存“${name}”`)) $('placeName').value = '';
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('routerIp').textContent); $('msg').textContent = '已复制'; }
+  catch { $('msg').textContent = '复制失败，请手动选中复制'; }
+};
 function render(d) {
+  renderRouter(d);
   setState(d.state);
   const s = d.speed.at(-1), l = d.latency.at(-1), live = s && d.now - s.t < 10;
   $('down').textContent = live ? rate(s.down) : '–'; $('up').textContent = live ? rate(s.up) : '–';

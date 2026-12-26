@@ -1,7 +1,10 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import netinfo
 from app import Monitor
+from places import Places, match
 
 
 class ParseTests(unittest.TestCase):
@@ -32,6 +35,44 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(netinfo.classify(True, 302, 5), "portal")
         self.assertEqual(netinfo.classify(True, None, 5), "online")
         self.assertEqual(netinfo.classify(True, None, None), "offline")
+
+
+class WifiTests(unittest.TestCase):
+    def test_netsh(self):
+        text = """
+    名称                   : WLAN 2
+    SSID                   : other
+    BSSID                  : 11:11:11:11:11:11
+
+    名称                   : WLAN
+    物理地址               : aa:bb:cc:dd:ee:ff
+    SSID                   : 校园网
+    AP BSSID               : 12:34:56:78:9A:BC
+"""
+        self.assertEqual(netinfo.parse_netsh(text, "WLAN"), ("校园网", "12:34:56:78:9a:bc"))
+        self.assertEqual(netinfo.parse_netsh(text, "以太网"), (None, None))
+
+    def test_iw(self):
+        self.assertEqual(netinfo.parse_iw("Connected to 12:34:56:78:9a:bc (on wlan0)\n\tSSID: campus\n"),
+                         ("campus", "12:34:56:78:9a:bc"))
+        self.assertEqual(netinfo.parse_iw("Not connected."), (None, None))
+
+
+class PlacesTests(unittest.TestCase):
+    def test_save_match_delete(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "places.json"
+            p = Places(path)
+            p.add("3 楼", {"gateway": "10.3.0.1", "bssid": "a"})
+            p.add("4 楼", {"gateway": "10.3.0.1", "bssid": "b"})
+            p.add("4 楼", {"gateway": "10.4.0.1", "bssid": "b"})
+            items = Places(path).all()  # 重新读取文件
+            self.assertEqual([i["name"] for i in items], ["3 楼", "4 楼"])
+            self.assertEqual(match(items, {"gateway": "10.4.0.1", "bssid": "b"}), (["4 楼"], True))
+            self.assertEqual(match(items, {"gateway": "10.3.0.1", "bssid": "z"}), (["3 楼"], False))
+            self.assertEqual(match(items, None), ([], False))
+            p.delete(items[0]["id"])
+            self.assertEqual(len(Places(path).all()), 1)
 
 
 class SpeedTests(unittest.TestCase):

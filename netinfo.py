@@ -45,6 +45,33 @@ def parse_linux_route(text):
     return socket.inet_ntoa(bytes.fromhex(r[2])[::-1]), r[0]
 
 
+def parse_netsh(text, nic):
+    """从 netsh wlan show interfaces 里取指定网卡的 (Wi-Fi 名称, 热点 MAC)。"""
+    for block in re.split(r"\r?\n\s*\r?\n", text):
+        if re.search(rf":\s*{re.escape(nic)}\s*$", block, re.M):
+            ssid = re.search(r"^\s*SSID\s*:\s*(.+?)\s*$", block, re.M)
+            bssid = re.search(r"BSSID\s*:\s*([0-9a-fA-F:]{17})", block)
+            return ssid and ssid[1], bssid and bssid[1].lower()
+    return None, None
+
+
+def parse_iw(text):
+    ssid = re.search(r"^\s*SSID:\s*(.+?)\s*$", text, re.M)
+    bssid = re.search(r"Connected to ([0-9a-fA-F:]{17})", text)
+    return ssid and ssid[1], bssid and bssid[1].lower()
+
+
+def wifi(nic):
+    """返回 (Wi-Fi 名称, 热点 MAC)；有线连接或系统不允许读取时为 (None, None)。"""
+    if not nic:
+        return None, None
+    if sys.platform == "win32":
+        return parse_netsh(run(["netsh", "wlan", "show", "interfaces"])[1].decode("oem", errors="ignore"), nic)
+    if sys.platform == "linux":
+        return parse_iw(run(["iw", "dev", nic, "link"])[1].decode(errors="ignore"))
+    return None, None  # macOS 不向普通程序提供热点 MAC
+
+
 def default_route():
     """返回当前上网所用的网卡信息；没有连接网络时返回 None。"""
     nic = local_ip = None
@@ -67,6 +94,7 @@ def default_route():
     items = addrs.get(nic, [])
     ipv4 = next((a for a in items if a.family == socket.AF_INET), None)
     mac = next((a.address for a in items if a.family == psutil.AF_LINK), None)
+    ssid, bssid = wifi(nic)
     stats = psutil.net_if_stats().get(nic)
     return {
         "gateway": gateway,
@@ -74,6 +102,8 @@ def default_route():
         "ip": ipv4.address if ipv4 else local_ip,
         "netmask": ipv4.netmask if ipv4 else None,
         "mac": mac,
+        "ssid": ssid,
+        "bssid": bssid,
         "link_mbps": stats.speed if stats and stats.speed > 0 else None,
     }
 
